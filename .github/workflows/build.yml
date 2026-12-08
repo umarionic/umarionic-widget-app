@@ -10,10 +10,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip Bundle
+      - name: Unzip & Patch AI Studio Code Bugs
         run: |
           ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
           unzip -o "$ZIP_FILE" -d extracted_bundle
+
+          # 1. Remove duplicate widget files (already defined in GlanceWidgets.kt)
+          WIDGET_DIR=$(find extracted_bundle -type d -path "*/com/umarionic/quest/widgets" | head -n 1)
+          if [ -f "$WIDGET_DIR/GlanceWidgets.kt" ]; then
+            rm -f "$WIDGET_DIR/CustomStudyWidgetProvider.kt" \
+                  "$WIDGET_DIR/DailyStudyProgressWidgetProvider.kt" \
+                  "$WIDGET_DIR/FocusTimerWidgetProvider.kt" \
+                  "$WIDGET_DIR/StudyStreakWidgetProvider.kt" \
+                  "$WIDGET_DIR/TodayPlannerWidgetProvider.kt" \
+                  "$WIDGET_DIR/WidgetConfigureActivity.kt"
+          fi
+
+          # 2. Fix extra argument on MainActivity.kt line 137
+          MAIN_ACT=$(find extracted_bundle -name "MainActivity.kt" | head -n 1)
+          python3 -c '
+          p = "'"$MAIN_ACT"'"
+          lines = open(p).readlines()
+          if len(lines) >= 137:
+              lines[136] = lines[136].replace("super.onPageFinished(view, url, favicon)", "super.onPageFinished(view, url)")
+              if "onPageFinished(" in lines[136] and lines[136].count(",") >= 2:
+                  parts = lines[136].rsplit(",", 1)
+                  lines[136] = parts[0] + ")\n"
+          open(p, "w").writelines(lines)
+          '
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -28,7 +52,7 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          SETTINGS_FILE=$(find . -name "settings.gradle*" | head -n 1)
+          SETTINGS_FILE=$(find extracted_bundle -name "settings.gradle*" | head -n 1)
           PROJECT_DIR=$(dirname "$SETTINGS_FILE")
           cd "$PROJECT_DIR"
           gradle assembleDebug
